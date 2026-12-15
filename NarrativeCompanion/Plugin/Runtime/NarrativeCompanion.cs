@@ -1,275 +1,270 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using System.Security.Cryptography;
 using UnityEngine;
 using UnityEngine.Networking;
-using TMPro;
-using System.IO;
 
-namespace FYP {
-[Serializable] public class Option { public string id,label; }
-public class NarrativeCompanion : MonoBehaviour {
-    public TMP_Text panel;
-    public string url="", publishableKey="", version="1.0";
-    public bool share;
-    [Serializable] class Query { public string g,v,n; }
-    [Serializable] class Vote { public string game,version,node,choice,session,@event; }
-    [Serializable] class Token { public string access_token,refresh_token; public int expires_in; }
-    [Serializable] class Refresh { public string refresh_token; }
-    [Serializable] class Row { public string choice; public float pct; public long votes; }
-    [Serializable] class Result { public Row[] rows; }
-    readonly List<string> path=new List<string>();
-    readonly Queue<Vote> pending=new Queue<Vote>();
-    string session=Guid.NewGuid().ToString(), current, node, summary;
-    Option[] options;
-    int revision;
-    bool sending;
-    Token identity;
-    double expires;
-    bool Online => url.StartsWith("https://") && publishableKey.Length>0;
+namespace FYP
+{
+    [Serializable] public class Option { public string id, label; }
 
-    [Serializable] class Layout {
-        public int format;
-        public string[] sections;
-        public string show, hide, compare;
-    }
-    [Serializable] class Adapter {
-        public int format;
-        public string game, version;
-        public Mapping[] decisions;
-    }
-    [Serializable] class Mapping {
-        public string node, kind, hint;
-        public string[] choices;
-    }
-    [Serializable] class StartInfo { public string game; public bool share; }
-    [Serializable] class Decision { public string node; public Option[] choices; }
-
-    Layout layout;
-    Adapter adapter;
-    bool visible, comparing;
-    GameObject overlay;
-
-    static T ReadFile<T>(string folder, string name) where T : class
+    [DefaultExecutionOrder(-200)]
+    public sealed class NarrativeCompanion : MonoBehaviour
     {
-        string file = Path.Combine(folder, name);
-        if (!File.Exists(file) || new FileInfo(file).Length > 65536) return null;
-        return JsonUtility.FromJson<T>(File.ReadAllText(file));
-    }
+        const string Endpoint = "https://narrative-companion-fyp.encouragingaisle34.chatgpt.site";
+        const string PanelDigest = "B3AC12BFA5D4C966FDB6608D1A6C80918E49D4E750D158408089A76F512B475D";
+        const string PlayerKey = "FYP.AnonymousPlayer";
+        public string version = "1.0";
+        public bool share;
 
-    void BeginStory(string payload)
-    {
-        if (!isActiveAndEnabled) return;
-        ResetPath();
-        adapter = null;
-        var info = JsonUtility.FromJson<StartInfo>(payload);
-        if (info == null || string.IsNullOrEmpty(info.game) ||
-            !System.Text.RegularExpressions.Regex.IsMatch(info.game, @"^[a-z0-9_-]+$")) return;
-        if (!info.share) CancelUploads();
-        share = info.share;
-        try
+        [Serializable] class StartInfo { public string game; public bool share; }
+        [Serializable] class Decision { public string node; public Option[] choices; }
+        [Serializable] class Mapping { public string node, kind, hint; public string[] choices, hints; }
+        [Serializable] class Adapter { public int format; public string game, version; public Mapping[] decisions; }
+        [Serializable] class Vote { public string game, version, node, choice, player; }
+        [Serializable] class Result { public Row[] rows; }
+        [Serializable] class Row { public string choice; public float pct; public long votes; }
+
+        delegate bool DrawPanel(string[] route, string[] labels, string[] hints, string[] rates, string title);
+        DrawPanel draw;
+        Action release;
+        Adapter adapter;
+        string game, node, heading;
+        readonly List<string> visited = new List<string>();
+        string[] route = Array.Empty<string>();
+        Option[] options = Array.Empty<Option>();
+        string[] labels = Array.Empty<string>(), hints = Array.Empty<string>(), rates = Array.Empty<string>();
+        Coroutine polling;
+        int generation;
+        bool sharingAllowed;
+        bool allowPanel = true;
+
+        void SetCompanionVisible(bool enabledPanel)
         {
-            string folder = Path.GetDirectoryName(Application.dataPath);
-            var ui = ReadFile<Layout>(folder, "NarrativePanel.json");
-            var profile = ReadFile<Adapter>(folder, info.game + ".adapter.json");
-            if (ui == null || ui.format != 1 || ui.sections == null ||
-                profile == null || profile.format != 1 || profile.game != info.game ||
-                profile.version != version || profile.decisions == null) return;
-            layout = ui;
-            adapter = profile;
+            allowPanel = enabledPanel;
+            if (!allowPanel) EndStory("");
         }
-        catch (Exception error)
+
+        static string Folder => Path.GetDirectoryName(Application.dataPath);
+
+        void OnEnable()
         {
-            Debug.LogWarning("Optional companion files unavailable: " + error.Message);
-        }
-    }
-
-    void VisitDecision(string payload)
-    {
-        if (!isActiveAndEnabled || adapter == null) return;
-        ClosePanel();
-        options = null;
-        var state = JsonUtility.FromJson<Decision>(payload);
-        if (state == null || state.choices == null || state.choices.Length == 0) return;
-        var mapping = Array.Find(adapter.decisions, entry => entry != null && entry.node == state.node);
-        if (mapping == null || mapping.choices == null || mapping.choices.Length != state.choices.Length) return;
-        for (int i = 0; i < mapping.choices.Length; i++)
-            if (state.choices[i] == null || mapping.choices[i] != state.choices[i].id) return;
-
-        NotifyStateChange(adapter.game, state.node, state.choices, mapping.kind + " decision\n" + mapping.hint);
-    }
-
-    void ConfirmDecision(string choice)
-    {
-        if (adapter != null && options != null) RecordChoice(adapter.game, node, choice);
-    }
-
-    void EndStory(string unused)
-    {
-        ResetPath();
-        adapter = null;
-    }
-
-    void ClosePanel()
-    {
-        visible = comparing = false;
-        revision++;
-        if (panel) panel.text = "";
-    }
-
-    public void ResetPath()
-    {
-        ClosePanel();
-        path.Clear();
-        options = null;
-        current = null;
-        session = Guid.NewGuid().ToString();
-    }
-
-    void CancelUploads()
-    {
-        StopAllCoroutines();
-        pending.Clear();
-        sending = false;
-    }
-
-    void OnDisable()
-    {
-        CancelUploads();
-        EndStory("");
-    }
-
-    void OnDestroy()
-    {
-        if (overlay) Destroy(overlay);
-    }
-
-    void EnsurePanel()
-    {
-        if (panel) return;
-        overlay = new GameObject("Companion", typeof(Canvas));
-        overlay.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
-        var text = new GameObject("Current decision", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
-        text.transform.SetParent(overlay.transform, false);
-        text.rectTransform.anchorMin = new Vector2(.62f, .08f);
-        text.rectTransform.anchorMax = new Vector2(.95f, .72f);
-        text.rectTransform.offsetMin = text.rectTransform.offsetMax = Vector2.zero;
-        text.enableAutoSizing = true;
-        text.fontSizeMin = 10;
-        text.fontSizeMax = 26;
-        text.raycastTarget = false;
-        text.richText = false;
-        panel = text;
-    }
-
-    public void NotifyStateChange(string gameId, string nodeId, Option[] choices, string hint = "")
-    {
-        if (!isActiveAndEnabled) return;
-        if (current != gameId) ResetPath();
-        ClosePanel();
-        current = gameId;
-        node = nodeId;
-        options = choices;
-        path.Add(node);
-        summary = "";
-        var sections = layout?.sections ?? new[] { "path", "hint", "statistics" };
-        foreach (string section in sections)
-        {
-            if (section == "path") summary += "Your path\n" + string.Join(" / ", path) + "\n\n";
-            if (section == "hint") summary += hint + "\n\n";
-        }
-    }
-
-    void OnGUI()
-    {
-        if (options == null || options.Length == 0) return;
-        var previous = GUI.matrix;
-        GUI.matrix = Matrix4x4.Scale(new Vector3(Screen.width / 1100f, Screen.height / 620f, 1));
-        try
-        {
-            string label = visible ? layout?.hide ?? "Hide panel" : layout?.show ?? "Show panel";
-            if (GUI.Button(new Rect(680, 100, 165, 50), label))
+            try
             {
-                if (visible) ClosePanel();
-                else
+                var file = new FileInfo(Path.Combine(Folder, "NarrativePanel.dll"));
+                if (!file.Exists || file.Length > 1048576) return;
+                byte[] bytes = File.ReadAllBytes(file.FullName);
+                using (var sha = SHA256.Create())
                 {
-                    EnsurePanel();
-                    panel.text = summary;
-                    visible = true;
+                    string digest = BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "");
+                    if (digest != PanelDigest) { Debug.LogWarning("Incompatible panel package"); return; }
                 }
+                var type = Assembly.Load(bytes).GetType("FloatingPanel", true);
+                object view = Activator.CreateInstance(type);
+                draw = (DrawPanel)Delegate.CreateDelegate(typeof(DrawPanel),view,"Draw");
+                release = (Action)Delegate.CreateDelegate(typeof(Action),view,"Dispose");
             }
-            if (!visible || (layout != null && !Array.Exists(layout.sections, s => s == "statistics"))) return;
-            if (GUI.Button(new Rect(855, 100, 195, 50), comparing ? "Hide results" : layout?.compare ?? "Player choices"))
+            catch (Exception e)
             {
-                comparing = !comparing;
-                revision++;
-                panel.text = summary;
-                if (!comparing) return;
-                panel.text += Online ? "Loading..." : "Data unavailable";
-                if (Online) StartCoroutine(Read(revision));
+                draw = null;
+                Debug.LogWarning("Panel unavailable: " + e.Message);
             }
         }
-        finally { GUI.matrix = previous; }
-    }
 
-    UnityWebRequest Post(string route,string body){
-        var r=new UnityWebRequest(url.TrimEnd('/')+route,"POST");
-        r.uploadHandler=new UploadHandlerRaw(System.Text.Encoding.UTF8.GetBytes(body));
-        r.downloadHandler=new DownloadHandlerBuffer();
-        r.SetRequestHeader("Content-Type","application/json");
-        r.SetRequestHeader("apikey",publishableKey);
-        r.timeout=8;
-        return r;
-    }
-    IEnumerator Read(int ticket){
-        using(var r=Post("/rest/v1/rpc/stats",JsonUtility.ToJson(new Query{g=current,v=version,n=node}))){
-            yield return r.SendWebRequest();
-            if(ticket!=revision || !panel)yield break;
-            panel.text=summary+"Data unavailable";
-            if(r.result!=UnityWebRequest.Result.Success)yield break;
-            var rows=JsonUtility.FromJson<Result>(r.downloadHandler.text).rows;
-            if(rows==null || rows.Length!=options.Length)yield break;
-            string lines=""; long total=0;
-            foreach(var o in options){
-                var x=Array.Find(rows,a=>a.choice==o.id);
-                if(x==null)yield break;
-                total+=x.votes;
-                lines+=o.label+"   "+x.pct.ToString("F1")+"%\n";
+        void OnDisable()
+        {
+            EndStory("");
+            StopAllCoroutines();
+            release?.Invoke();
+            release = null;
+            draw = null;
+        }
+
+        void BeginStory(string payload)
+        {
+            EndStory("");
+            if (!isActiveAndEnabled || draw == null) return;
+            var info = JsonUtility.FromJson<StartInfo>(payload);
+            if (info == null || string.IsNullOrEmpty(info.game) ||
+                !System.Text.RegularExpressions.Regex.IsMatch(info.game, @"^[a-z0-9_-]+$")) return;
+            if (!info.share) StopAllCoroutines();
+            try
+            {
+                var file = new FileInfo(Path.Combine(Folder, info.game + ".adapter.json"));
+                if (!file.Exists || file.Length > 65536) return;
+                var profile = JsonUtility.FromJson<Adapter>(File.ReadAllText(file.FullName));
+                if (profile == null || profile.format != 1 || profile.version != version ||
+                    profile.game != info.game || profile.decisions == null) return;
+                adapter = profile;
+                share = info.share;
+                sharingAllowed = info.share;
             }
-            panel.text=summary+(total==0?"No votes yet":total+" first choices\n"+lines);
+            catch (Exception e) { Debug.LogWarning("Adapter unavailable: " + e.Message); }
+        }
+
+        void VisitDecision(string payload)
+        {
+            if (!isActiveAndEnabled || adapter == null) return;
+            ClearChoices();
+            var state = JsonUtility.FromJson<Decision>(payload);
+            if (state == null || state.choices == null || string.IsNullOrEmpty(state.node)) return;
+            if (state.choices.Length == 0)
+            {
+                NotifyStateChange(adapter.game, state.node, state.choices);
+                return;
+            }
+            var map = Array.Find(adapter.decisions, entry => entry != null && entry.node == state.node);
+            if (map == null || map.choices == null || map.choices.Length != state.choices.Length) return;
+            for (int i = 0; i < map.choices.Length; i++)
+                if (state.choices[i] == null || map.choices[i] != state.choices[i].id) return;
+            NotifyStateChange(adapter.game, state.node, state.choices, map.hint);
+            if (map.hints != null && map.hints.Length == labels.Length) hints = map.hints;
+            heading = map.kind + " decision · " + node;
+        }
+
+        void ConfirmDecision(string id)
+        {
+            if (adapter != null) RecordChoice(adapter.game, node, id);
+        }
+
+        void EndStory(string unused)
+        {
+            ResetPath();
+            adapter = null;
+            sharingAllowed = share = false;
+        }
+
+        void StopPolling()
+        {
+            generation++;
+            if (polling != null) StopCoroutine(polling);
+            polling = null;
+        }
+
+        void ClearChoices()
+        {
+            StopPolling();
+            options = Array.Empty<Option>();
+            labels = hints = rates = Array.Empty<string>();
+            heading = "";
+        }
+
+        public void ResetPath()
+        {
+            ClearChoices();
+            visited.Clear();
+            route = Array.Empty<string>();
+            game = node = null;
+        }
+
+        public void NotifyStateChange(string gameId, string nodeId, Option[] choices, string hint = "")
+        {
+            if (!isActiveAndEnabled || draw == null) return;
+            if (gameId != game) ResetPath();
+            ClearChoices();
+            game = gameId;
+            node = nodeId;
+            if (visited.Count == 0 || visited[visited.Count-1] != node) visited.Add(node);
+            route = visited.ToArray();
+            options = choices ?? Array.Empty<Option>();
+            labels = Array.ConvertAll(options, x => x.label);
+            hints = Array.ConvertAll(options, x => hint);
+            rates = Array.ConvertAll(options, x => "...");
+            heading = "Decision " + node;
+        }
+
+        void OnGUI()
+        {
+            if (draw == null || !allowPanel) return;
+            Matrix4x4 matrix = GUI.matrix;
+            int depth = GUI.depth;
+            try
+            {
+                GUI.depth = -200;
+                GUI.matrix = Matrix4x4.Scale(new Vector3(Screen.width / 1100f, Screen.height / 620f, 1));
+                bool requested = draw(route, labels, hints, rates, heading);
+                if (requested && polling == null && options.Length > 0)
+                    polling = StartCoroutine(Read(generation));
+                if (!requested && polling != null)
+                {
+                    StopPolling();
+                    rates = Array.ConvertAll(options, x => "...");
+                }
+            }
+            finally
+            {
+                GUI.matrix = matrix;
+                GUI.depth = depth;
+            }
+        }
+
+        IEnumerator Read(int ticket)
+        {
+            string query = "?game=" + UnityWebRequest.EscapeURL(game) + "&node=" +
+                UnityWebRequest.EscapeURL(node) + "&version=" + UnityWebRequest.EscapeURL(version);
+            while (ticket == generation)
+            {
+                using (var request = UnityWebRequest.Get(Endpoint + "/api/stats" + query))
+                {
+                    request.timeout = 8;
+                    yield return request.SendWebRequest();
+                    if (generation != ticket) yield break;
+                    Result result = null;
+                    if (request.result == UnityWebRequest.Result.Success)
+                    {
+                        try { result = JsonUtility.FromJson<Result>(request.downloadHandler.text); }
+                        catch (ArgumentException) { result = null; }
+                    }
+                    rates = Array.ConvertAll(options, x => "N/A");
+                    if (result?.rows != null && result.rows.Length == options.Length)
+                    {
+                        bool any = Array.Exists(result.rows, x => x != null && x.votes > 0);
+                        for (int i = 0; i < options.Length; i++)
+                        {
+                            var row = Array.Find(result.rows, x => x != null && x.choice == options[i].id);
+                            if (row != null) rates[i] = any ? row.pct.ToString("F1") + "%" : "—";
+                        }
+                    }
+                }
+                yield return new WaitForSecondsRealtime(5);
+            }
+        }
+
+        public void RecordChoice(string gameId, string nodeId, string choiceId)
+        {
+            if (!isActiveAndEnabled || !share || (adapter != null && !sharingAllowed) ||
+                gameId != game || nodeId != node || !Array.Exists(options, x => x.id == choiceId)) return;
+            string player = PlayerPrefs.GetString(PlayerKey, "");
+            if (player.Length != 32)
+            {
+                player = Guid.NewGuid().ToString("N");
+                PlayerPrefs.SetString(PlayerKey, player);
+            }
+            var vote = new Vote {game = game, version = version, node = node, choice = choiceId, player = player};
+            StartCoroutine(Upload(JsonUtility.ToJson(vote)));
+        }
+
+        IEnumerator Upload(string payload)
+        {
+            byte[] body = System.Text.Encoding.UTF8.GetBytes(payload);
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                using (var request = new UnityWebRequest(Endpoint + "/api/choices", "POST"))
+                {
+                    request.uploadHandler = new UploadHandlerRaw(body);
+                    request.downloadHandler = new DownloadHandlerBuffer();
+                    request.SetRequestHeader("Content-Type", "application/json");
+                    request.timeout = 8;
+                    yield return request.SendWebRequest();
+                    if (request.result == UnityWebRequest.Result.Success) yield break;
+                    if (request.responseCode == 400) break;
+                }
+                yield return new WaitForSecondsRealtime(2);
+            }
+            Debug.LogWarning("Choice could not be shared.");
         }
     }
-    public void RecordChoice(string gameId,string nodeId,string choiceId){
-        if(!isActiveAndEnabled || !share || !Online || options == null || gameId!=current || nodeId!=node ||
-           !Array.Exists(options,o=>o.id==choiceId))return;
-        pending.Enqueue(new Vote{game=current,version=version,node=node,choice=choiceId,
-            session=session,@event=Guid.NewGuid().ToString()});
-        if(!sending)StartCoroutine(Send());
-    }
-    IEnumerator Send(){
-        sending=true;
-        try {
-            while(share && pending.Count>0){
-                if(identity==null || Time.realtimeSinceStartupAsDouble>=expires){
-                    using(var r=identity==null?Post("/auth/v1/signup","{}"):
-                        Post("/auth/v1/token?grant_type=refresh_token",JsonUtility.ToJson(new Refresh{refresh_token=identity.refresh_token}))){
-                        yield return r.SendWebRequest();
-                        if(r.result!=UnityWebRequest.Result.Success){Debug.LogWarning("Sign-in failed");yield break;}
-                        identity=JsonUtility.FromJson<Token>(r.downloadHandler.text);
-                        expires=Time.realtimeSinceStartupAsDouble+identity.expires_in-30;
-                    }
-                }
-                if(!share)yield break;
-                using(var r=Post("/rest/v1/choice_events",JsonUtility.ToJson(pending.Peek()))){
-                    r.SetRequestHeader("Authorization","Bearer "+identity.access_token);
-                    yield return r.SendWebRequest();
-                    if(r.result!=UnityWebRequest.Result.Success && r.responseCode!=409){
-                        Debug.LogWarning("Upload pending until next choice");yield break;
-                    }
-                    pending.Dequeue();
-                }
-            }
-        } finally {sending=false;}
-    }
-}
 }

@@ -10,7 +10,11 @@
         "C1",
         "C2"
       ],
-      "hint": "Compare the terrain in front of you."
+      "hint": "Compare the terrain in front of you.",
+      "hints": [
+        "Study the higher ground.",
+        "Watch the water on the flats."
+      ]
     },
     {
       "node": "N02",
@@ -19,7 +23,11 @@
         "C1",
         "C2"
       ],
-      "hint": "Notice the rope and the water level."
+      "hint": "Notice the rope and the water level.",
+      "hints": [
+        "Consider where the rope leads.",
+        "Look for help across the water."
+      ]
     },
     {
       "node": "N03",
@@ -28,7 +36,11 @@
         "C1",
         "C2"
       ],
-      "hint": "What would taking on the responsibility mean to you?"
+      "hint": "What would taking on the responsibility mean to you?",
+      "hints": [
+        "Consider the responsibility of the watch.",
+        "Think about what draws you home."
+      ]
     }
   ]
 }

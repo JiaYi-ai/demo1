@@ -13,8 +13,10 @@ for g in games:
     assert len(profile['decisions']) == len(expected)
     assert {d['node']: d['choices'] for d in profile['decisions']} == expected
     for decision in profile['decisions']:
-        assert set(decision) == {'node', 'choices', 'kind', 'hint'}
+        assert set(decision) == {'node', 'choices', 'kind', 'hint', 'hints'}
         assert decision['kind'] in ('Regular', 'Key', 'Timed')
+        assert len(decision['hints']) == len(decision['choices'])
+        assert all(h.strip() for h in decision['hints'])
         assert decision['hint'] and '<' not in decision['hint']
         n = next(n for n in nodes if n['id'] == decision['node'])
         assert bool(n['seconds']) == (decision['kind'] == 'Timed')
@@ -28,8 +30,14 @@ for g in games:
             seen.add(c['next'])
             assert f"('{game}','1.0','{n['id']}','{c['id']}')" in sql
     assert sum(not n['choices'] for n in nodes)==2
-panel = json.loads((root/'PlayerFiles/NarrativePanel.json').read_text('utf8'))
-assert panel['sections'] == ['path','hint','statistics']
+import hashlib
+with zipfile.ZipFile(root/'Downloads/NarrativePanel.zip') as panel:
+    digest = hashlib.sha256(panel.read('NarrativePanel.dll')).hexdigest().upper()
+    assert digest in (root/'Plugin/Runtime/NarrativeCompanion.cs').read_text('utf8')
+for game in games:
+    filename = game['id']+'.adapter.json'
+    with zipfile.ZipFile(root/'Downloads'/(game['id']+'.zip')) as bundle:
+        assert bundle.read(filename) == (root/'PlayerFiles'/filename).read_bytes()
 for name in ('Demo','Plugin'):
     with zipfile.ZipFile(root/f'Website/{name}.zip') as z:
         for p in (root/name).rglob('*'):

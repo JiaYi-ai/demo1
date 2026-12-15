@@ -10,7 +10,11 @@
         "C1",
         "C2"
       ],
-      "hint": "Would you prefer to offer warmth or practical help?"
+      "hint": "Would you prefer to offer warmth or practical help?",
+      "hints": [
+        "Offer a personal gesture of warmth.",
+        "Help June with a practical task."
+      ]
     },
     {
       "node": "N02",
@@ -19,7 +23,11 @@
         "C1",
         "C2"
       ],
-      "hint": "Choose the promise you feel comfortable making."
+      "hint": "Choose the promise you feel comfortable making.",
+      "hints": [
+        "Decide whether you can make this promise.",
+        "Think about what you want to say today."
+      ]
     },
     {
       "node": "N03",
@@ -28,7 +36,11 @@
         "C1",
         "C2"
       ],
-      "hint": "Consider what accepting an address means to you."
+      "hint": "Consider what accepting an address means to you.",
+      "hints": [
+        "Consider keeping a way to stay in touch.",
+        "Think about the space you both need."
+      ]
     }
   ]
 }

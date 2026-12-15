@@ -72,9 +72,14 @@ public class StoryDemo : MonoBehaviour
         GUI.Label(new Rect(60, 45, 900, 48), game == null ? "Story library" : game.title + "    " + scene.id);
         if (game == null)
         {
-            assist = GUI.Toggle(new Rect(60, 130, 800, 42), assist, "  Allow optional companion");
+            bool enabledPanel = GUI.Toggle(new Rect(60, 130, 800, 42), assist, "  Floating companion (F8)");
+            if (assist != enabledPanel)
+            {
+                assist = enabledPanel;
+                gameObject.SendMessage("SetCompanionVisible", assist, SendMessageOptions.DontRequireReceiver);
+            }
             consent = assist && GUI.Toggle(new Rect(60, 180, 990, 48), consent,
-                "  Share choices, version, node and anonymous player/session IDs with this study");
+                "  Share first choices and anonymous installation ID for player statistics");
             int y = 260;
             foreach (string id in new[] { "detective", "romance", "adventure" })
             {
