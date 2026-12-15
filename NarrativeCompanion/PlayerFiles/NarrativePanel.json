@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "sections": [
+    "path",
+    "hint",
+    "statistics"
+  ],
+  "show": "Show panel",
+  "hide": "Hide panel",
+  "compare": "Player choices"
+}

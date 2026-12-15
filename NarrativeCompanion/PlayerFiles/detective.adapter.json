@@ -1,0 +1,80 @@
+{
+  "format": 1,
+  "game": "detective",
+  "version": "1.0",
+  "decisions": [
+    {
+      "node": "N01",
+      "kind": "Regular",
+      "choices": [
+        "C1",
+        "C2"
+      ],
+      "hint": "You can follow a person or look for a physical clue."
+    },
+    {
+      "node": "N02",
+      "kind": "Regular",
+      "choices": [
+        "C1",
+        "C2"
+      ],
+      "hint": "Think about what Ada saw and what she inferred."
+    },
+    {
+      "node": "N03",
+      "kind": "Regular",
+      "choices": [
+        "C1",
+        "C2"
+      ],
+      "hint": "Take a moment to consider the wet handprint."
+    },
+    {
+      "node": "N04",
+      "kind": "Key",
+      "choices": [
+        "C1",
+        "C2",
+        "C3"
+      ],
+      "hint": "Which part of the account comes from direct observation?"
+    },
+    {
+      "node": "N05",
+      "kind": "Regular",
+      "choices": [
+        "C1",
+        "C2"
+      ],
+      "hint": "Compare the markings you have seen so far."
+    },
+    {
+      "node": "N06",
+      "kind": "Regular",
+      "choices": [
+        "C1",
+        "C2"
+      ],
+      "hint": "What detail did Ada just remember?"
+    },
+    {
+      "node": "N07",
+      "kind": "Timed",
+      "choices": [
+        "C1",
+        "C2"
+      ],
+      "hint": "Use the clues you remember. The clock is still running."
+    },
+    {
+      "node": "N08",
+      "kind": "Key",
+      "choices": [
+        "C1",
+        "C2"
+      ],
+      "hint": "Consider what matters most to you about tonight’s screening."
+    }
+  ]
+}

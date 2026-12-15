@@ -1,24 +1,24 @@
-# Narrative Companion
-[可编辑的 Figma 统计页与游戏面板](https://www.figma.com/design/25OQ7POJGyXMkeSfjtNlRf)
+# Narrative Companion · 实验环境
 
-## 本地体验
+Demo 用于验证选项提取、节点追踪、按需提示与统计传输。游戏负责分支、选项和倒计时。面板接收到的决策数据只有当前节点和按屏幕顺序排列的选项编号与文字。玩家确认后，游戏单独通知所选编号。
 
-直接打开 Website/index.html。首页、游戏库、统计和下载四个独立页面，切换故事或节点会重置模拟数据。+1 仅改变本页计数。Chart.js 需要联网，离线仍有进度条和数字。下载包为源码。
+## 开发与实验准备
 
-1. 新建 Unity 2022.3 LTS 的 2D 项目，保留 Main Camera。Package Manager → Add package from disk 选择 Plugin/package.json。Window → TextMeshPro → Import TMP Essential Resources。
-2. 将 Demo 文件夹复制到 Assets。在空对象上添加 StoryDemo 和 NarrativeCompanion，按 Play。建议横屏。游戏按钮使用 IMGUI，辅助面板使用 UGUI/TMP。
-3. 取消 Enable companion 再进入故事，可验证无辅助通关。侦探 N07 超时直接进入 N10，不上报。恋爱使用独立的状态转移规则，另外两个读取 JSON 的 next（从 0 开始）。
-4. 接入其他 Unity 游戏时绑定 panel，开局 ResetPath，展示节点时 NotifyStateChange(gameId,nodeId,Option[],hint)，确认后在切换节点前 RecordChoice(gameId,nodeId,choiceId)。分支由宿主决定。同步更新合法选项表、网站数据及版本。
+1. 新建 Unity 2022.3 LTS 2D 项目，保留 Main Camera。把 Demo 目录放入 Assets，在空对象上添加 StoryDemo 即可单独运行。
+2. 测试辅助时通过 Package Manager 从磁盘添加 Plugin/package.json，导入 TMP Essential Resources。同一个对象上添加 NarrativeCompanion。面板留空可自动创建。建议横屏。
+3. 在编辑器里将 PlayerFiles 下的 NarrativePanel.json 和所需的 *.adapter.json 放在 Assets 同级目录。Windows 构建中将这些文件放在游戏启动文件旁。文件以只读方式加载。每局开始时检查配置格式、游戏和版本，进入决策点时检查选项编号及顺序。当前实现需要宿主预先集成读取组件，两个玩家端模块采用声明式 JSON。Website 下的压缩包是开发源码快照。
+4. 启动时选择是否允许辅助和是否同意分享。启用辅助后，Show panel 才显示已访问路径和当前提示，Player choices 再请求人数和比例。隐藏面板或切换节点后丢弃迟到的统计响应。
+
+## 实验检查
+
+- 对照组关闭 Allow optional companion。辅助组开启后按需打开面板。两组使用相同的故事、选项和时限。
+- 侦探 N01 为普通选择，N04 和 N08 为关键选择。N07 计时 20 秒，超时进入 N10，超时不计票。可按 N01 第一项、N02 第一项、N04 第一项、N05 第一项到达 N07。
+- 恋爱使用独立状态转移规则。冒险和侦探使用 JSON 跳转。替换或移除适配文件后，重复相同路线，比较游戏结果。
+- 运行 python check.py 校验剧情、适配文件、统计选项与源码包。Website/data.js 是此仓库内的剧情测试快照。玩家网站使用独立的精简数据。
 
 ## 联网与验证
 
-在空 Supabase 项目启用匿名登录，SQL Editor 执行 Database/setup.sql 一次。把 HTTPS 项目 URL（无末尾斜杠）和 publishable key 填入 Website/app.js 首行及 Unity 组件同名字段。不要使用 secret 或 service_role。网站切换 Supabase 手动刷新，游戏进入节点自动查询。仅勾选 Share 时上传。
+在空 Supabase 项目启用匿名登录，SQL Editor 执行 Database/setup.sql 一次。把 HTTPS 项目 URL（无末尾斜杠）和 publishable key 填入 FYP 仓库的 NarrativeCompanion/Website/app.js 首行及 Unity 组件同名字段。不要使用 secret 或 service_role。网站选择 Player results 后点击 Show results，使用 Refresh 手动刷新，游戏按需查询。仅勾选 Share 时上传。
 
 按数据库首次成功收到的事件计数。事件 UUID 和玩家/游戏/版本/节点双重去重。身份和失败队列仅在内存中，失败在下一次选择时重试，退出或禁用组件可能丢失待发事件。重启会创建新匿名账户，因此不能据此统计独立自然人。正式实验前需持久化身份、完善撤回及数据保留流程并配置防滥用措施。
-
-运行 python check.py 校验剧情、SQL 种子和下载包。联网验收时，确认未同意无写入、同一运行内重玩不增加票数、不同游戏分别计数、非法选项及冒用身份写入失败、客户端不能读原始记录。断网检查本地提示和通关。
-
-## 发布
-
-可将 Website 内容单独作为 Pages 站点根目录，两个 ZIP 可作为 Releases 附件。更新插件或场景后重新压缩对应目录，保留顶层 Plugin 和 Demo 文件夹。此目录独立于仓库根项目，无需 npm。
 

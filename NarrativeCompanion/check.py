@@ -6,7 +6,18 @@ sql = (root/'Database/setup.sql').read_text('utf8')
 for g in games:
     game = g['id']
     assert g == json.loads((root/f'Demo/Resources/{game}.json').read_text('utf8'))
+    profile = json.loads((root/'PlayerFiles'/f'{game}.adapter.json').read_text('utf8'))
+    assert profile['game'] == game and profile['version'] == '1.0'
     nodes = g['nodes']
+    expected = {n['id']: [c['id'] for c in n['choices']] for n in nodes if n['choices']}
+    assert len(profile['decisions']) == len(expected)
+    assert {d['node']: d['choices'] for d in profile['decisions']} == expected
+    for decision in profile['decisions']:
+        assert set(decision) == {'node', 'choices', 'kind', 'hint'}
+        assert decision['kind'] in ('Regular', 'Key', 'Timed')
+        assert decision['hint'] and '<' not in decision['hint']
+        n = next(n for n in nodes if n['id'] == decision['node'])
+        assert bool(n['seconds']) == (decision['kind'] == 'Timed')
     seen = {0}
     for i,n in enumerate(nodes):
         assert i in seen
@@ -17,6 +28,8 @@ for g in games:
             seen.add(c['next'])
             assert f"('{game}','1.0','{n['id']}','{c['id']}')" in sql
     assert sum(not n['choices'] for n in nodes)==2
+panel = json.loads((root/'PlayerFiles/NarrativePanel.json').read_text('utf8'))
+assert panel['sections'] == ['path','hint','statistics']
 for name in ('Demo','Plugin'):
     with zipfile.ZipFile(root/f'Website/{name}.zip') as z:
         for p in (root/name).rglob('*'):
