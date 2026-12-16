@@ -1,0 +1,26 @@
+name: Verify floating panel
+on:
+  push:
+    branches: [panel/mist-build]
+permissions:
+  contents: read
+jobs:
+  panel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile standalone renderer
+        working-directory: NarrativeCompanion/PanelSource
+        run: |
+          dotnet build NarrativePanel.csproj -c Release -p:ContinuousIntegrationBuild=true
+          cd bin/Release/netstandard2.1
+          sha256sum NarrativePanel.dll
+          base64 -w 240 NarrativePanel.dll | sed 's/^/PANEL: /'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NarrativePanel
+          path: NarrativeCompanion/PanelSource/bin/Release/netstandard2.1/NarrativePanel.dll
+          if-no-files-found: error
