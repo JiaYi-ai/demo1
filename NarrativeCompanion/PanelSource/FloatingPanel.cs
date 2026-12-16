@@ -13,50 +13,118 @@ public sealed class FloatingPanel
     private int previousCount = -1;
     private string[] history, choices, hints, rates;
     private string title;
-    private Texture2D disc;
-    private static readonly Color Ink = new Color32(23,36,59,255);
-    private static readonly Color Blue = new Color32(33,84,204,255);
-    private static readonly Color Soft = new Color32(232,238,252,255);
-    private static readonly Color Muted = new Color32(82,103,132,255);
+    private static readonly Color Glass = new Color32(22,35,31,179);
+    private static readonly Color Paper = new Color32(247,250,248,255);
+    private static readonly Color Soft = new Color32(214,227,220,255);
+    private static readonly Color Mint = new Color32(200,223,209,255);
+    private static readonly Color Ink = new Color32(25,51,42,255);
     private const int FloatId = 774106, PanelId = 774107;
+    private const int W = 410, H = 324;
 
-    private static void Fill(Rect area, Color color, Texture texture = null)
+    private static Color Fade(Color c, float alpha) { c.a = alpha; return c; }
+    private static void Fill(Rect r, Color color, float radius = 0)
     {
-        Color saved = GUI.color;
-        GUI.color = color;
-        GUI.DrawTexture(area, texture ? texture : Texture2D.whiteTexture);
-        GUI.color = saved;
+        if (Event.current.type != EventType.Repaint) return;
+        GUI.DrawTexture(r,Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,color,0f,radius);
     }
 
-    private static void Text(Rect area, string text, Color color, int size,
-                             TextAnchor anchor = TextAnchor.MiddleLeft, bool bold = false)
+    private readonly GUIStyle[] styles = new GUIStyle[3 * 2 * 32];
+    private void Text(Rect area, string text, Color color, int size,
+                      TextAnchor anchor = TextAnchor.MiddleLeft, bool bold = false)
     {
-        var style = new GUIStyle(GUI.skin.label) {
-            fontSize = size, alignment = anchor, richText = false, wordWrap = true,
-            fontStyle = bold ? FontStyle.Bold : FontStyle.Normal,
-            padding = new RectOffset(0,0,0,0)
-        };
-        style.normal.textColor = color;
-        style.hover.textColor = color;
-        GUI.Label(area, text, style);
-    }
-
-    private void MakeDisc()
-    {
-        disc = new Texture2D(96,96,TextureFormat.RGBA32,false);
-        disc.hideFlags = HideFlags.HideAndDontSave;
-        for (int y=0; y<96; y++)
-        for (int x=0; x<96; x++)
+        if (Event.current.type != EventType.Repaint) return;
+        int index = size + (bold ? 32 : 0) + (anchor == TextAnchor.MiddleCenter ? 64 :
+                     anchor == TextAnchor.MiddleRight ? 128 : 0);
+        var s = styles[index];
+        if (s == null)
         {
-            float alpha = Mathf.Clamp01(47.5f - Vector2.Distance(new Vector2(x,y),new Vector2(47.5f,47.5f)));
-            disc.SetPixel(x,y,new Color(1,1,1,alpha));
+            s = new GUIStyle(GUI.skin.label) {
+                fontSize = size, alignment = anchor, richText = false, wordWrap = true,
+                fontStyle = bold ? FontStyle.Bold : FontStyle.Normal, padding = new RectOffset(0,0,0,0)
+            };
+            styles[index] = s;
         }
-        disc.Apply(false,true);
+        s.normal.textColor = s.hover.textColor = color;
+        GUI.Label(area, text, s);
+    }
+
+    private bool ActionText(Rect area, string label, int size, bool bold = true)
+    {
+        bool over = area.Contains(Event.current.mousePosition);
+        if (over) Fill(area,Fade(Paper,.09f),9);
+        Text(area,label,over ? Paper : Soft,size,TextAnchor.MiddleCenter,bold);
+        return GUI.Button(area,GUIContent.none,GUIStyle.none);
+    }
+
+    // Only sample the panel footprint, in memory. Limit readbacks to 6 Hz.
+    // The unblurred pixels never leave the renderer or enter network events.
+    private Texture2D sample, frost;
+    private const int Columns = 68, Rows = 54;
+    private readonly Color[] pixels = new Color[Columns * Rows], temp = new Color[Columns * Rows];
+    private float nextSample;
+    private bool tintOnly;
+    private void Blur(Color[] from, Color[] to, int dx, int dy)
+    {
+        for(int y=0;y<Rows;y++)
+        for(int x=0;x<Columns;x++)
+        {
+            Color sum = new Color(0,0,0,0);
+            for (int k=-2;k<=2;k++)
+                sum += from[Mathf.Clamp(y+dy*k,0,Rows-1)*Columns+Mathf.Clamp(x+dx*k,0,Columns-1)];
+            sum.a=5;
+            to[y*Columns+x] = sum * .2f;
+        }
+    }
+
+    private void Background()
+    {
+        if (Event.current.type != EventType.Repaint) return;
+        Rect area = new Rect(0,0,W,H);
+        if (!tintOnly && Time.unscaledTime >= nextSample)
+        {
+            nextSample = Time.unscaledTime + 1f/6;
+            try
+            {
+                float sx = Screen.width/1100f, sy = Screen.height/620f;
+                int w = Mathf.RoundToInt(W*sx), h = Mathf.RoundToInt(H*sy);
+                int left = Mathf.Clamp(Mathf.RoundToInt(window.x*sx),0,Screen.width-w);
+                int bottom = Mathf.Clamp(Mathf.RoundToInt((620-window.y-H)*sy),0,Screen.height-h);
+                if(w>0 && h>0 && (long)w*h<=1200000 && !RenderTexture.active)
+                {
+                    if (!sample || sample.width!=w || sample.height!=h)
+                    {
+                        if (sample) UnityEngine.Object.Destroy(sample);
+                        sample = new Texture2D(w,h,TextureFormat.RGBA32,false);
+                        sample.hideFlags = HideFlags.HideAndDontSave;
+                    }
+                    sample.ReadPixels(new Rect(left,bottom,w,h),0,0,false);
+                    for(int y=0;y<Rows;y++)
+                    for(int x=0;x<Columns;x++)
+                        pixels[y*Columns+x]=sample.GetPixelBilinear((x+.5f)/Columns,(y+.5f)/Rows);
+                    Blur(pixels,temp,1,0); Blur(temp,pixels,0,1);
+                    if (!frost)
+                    {
+                        frost = new Texture2D(Columns,Rows,TextureFormat.RGBA32,false);
+                        frost.hideFlags = HideFlags.HideAndDontSave;
+                        frost.wrapMode = TextureWrapMode.Clamp;
+                    }
+                    frost.SetPixels(pixels);
+                    frost.Apply(false,false);
+                }
+                else if (frost) { UnityEngine.Object.Destroy(frost); frost=null; }
+            }
+            catch (Exception) { tintOnly = true; Dispose(); }
+        }
+        if (frost) GUI.DrawTexture(area,frost,ScaleMode.StretchToFill,true,0,Color.white,0f,20f);
+        Fill(area,Glass,20);
+        GUI.DrawTexture(area,Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,Fade(Paper,.25f),1f,20f);
     }
 
     public void Dispose()
     {
-        if (disc) UnityEngine.Object.Destroy(disc);
+        if (sample) UnityEngine.Object.Destroy(sample);
+        if (frost) UnityEngine.Object.Destroy(frost);
+        sample = frost = null;
     }
 
     private void Toggle()
@@ -66,16 +134,14 @@ public sealed class FloatingPanel
         dragging = false;
         inspectPath = false;
         pan = 0;
-        if (expanded)
-        {
-            float left = bubble.x > 550 ? bubble.xMax - 410 : bubble.x;
-            window = new Rect(Mathf.Clamp(left,8,682), Mathf.Clamp(bubble.y - 50,8,216),410,396);
-        }
+        if (!expanded) { Dispose(); return; }
+        nextSample = 0;
+        float left = bubble.x > 550 ? bubble.xMax - W : bubble.x;
+        window = new Rect(Mathf.Clamp(left,8,682), Mathf.Clamp(bubble.y - 50,8,620-H-8),W,H);
     }
 
     public bool Draw(string[] route, string[] labels, string[] tooltips, string[] values, string heading)
     {
-        if (!disc) MakeDisc();
         history = route;
         choices = labels;
         hints = tooltips;
@@ -135,111 +201,119 @@ public sealed class FloatingPanel
                     e.Use();
                 }
             }
-            Fill(bubble, Ink, disc);
-            Fill(new Rect(bubble.x+6,bubble.y+6,50,50), Color.white, disc);
-            Fill(new Rect(bubble.x+10,bubble.y+10,42,42), Blue, disc);
-            Text(bubble,"NC",Color.white,17,TextAnchor.MiddleCenter,true);
+            Fill(bubble,Glass,31);
+            if (e.type==EventType.Repaint)
+                GUI.DrawTexture(new Rect(bubble.x+5,bubble.y+5,52,52),Texture2D.whiteTexture,
+                    ScaleMode.StretchToFill,true,0,Fade(Paper,.4f),1f,26f);
+            Text(bubble,"NC",Paper,17,TextAnchor.MiddleCenter,true);
         }
         return expanded && !inspectPath && percentages && labels.Length > 0;
     }
 
     private void DrawPanel(int id)
     {
-        Fill(new Rect(0,0,410,396),Ink);
-        Fill(new Rect(2,2,406,392),Color.white);
-        Fill(new Rect(0,0,410,52),Ink);
-        Text(new Rect(17,0,276,52),"Narrative Companion",Color.white,19,TextAnchor.MiddleLeft,true);
-        if (GUI.Button(new Rect(297,8,101,36),"Hide  F8")) Toggle();
-        GUI.DragWindow(new Rect(0,0,292,52));
-        bool showRoute = choices.Length == 0 || inspectPath;
-        if (choices.Length > 0 && GUI.Button(new Rect(282,64,110,36),inspectPath ? "Choices" : "Route"))
+        Background();
+        if (ActionText(new Rect(354,7,44,44),"×",26,false)) { Toggle(); return; }
+        if (choices.Length > 0 && ActionText(new Rect(255,7,94,44),inspectPath ? "Choices" : "Route",14))
         {
             inspectPath = !inspectPath;
             movingPath = false;
             pan = 0;
         }
-        Text(new Rect(18,60,254,46),showRoute ? "Your path" : title,Ink,18,TextAnchor.MiddleLeft,true);
+        GUI.DragWindow(new Rect(0,0,250,56));
+        bool showRoute = choices.Length == 0 || inspectPath;
+        string caption = showRoute ? "Your path" : title;
+        int separator = caption.IndexOf(" · ",StringComparison.Ordinal);
+        if(separator>=0)
+        {
+            Text(new Rect(181,7,68,44),caption.Substring(separator+3),Soft,13);
+            caption = caption.Substring(0,separator);
+        }
+        Text(new Rect(20,7,separator<0 ? 226 : 160,44),caption,Paper,21,TextAnchor.MiddleLeft,true);
+        Fill(new Rect(20,262,370,1),Fade(Paper,.17f));
         if (showRoute) { DrawRoute(); return; }
 
         int hovered = -1;
-        float height = Mathf.Min(52,174f/choices.Length);
-        for (int i=0; i<choices.Length; i++)
+        float height = Mathf.Min(51,153f/choices.Length);
+        for (int i=0;i<choices.Length;i++)
         {
-            var area = new Rect(18,115+i*height,374,height-5);
+            var area = new Rect(20,64+i*height,370,height-7);
             bool over = area.Contains(Event.current.mousePosition);
-            if (over) hovered = i;
-            Fill(area,over ? Blue : Soft);
-            Text(new Rect(29,area.y,percentages ? 268 : 350,area.height),choices[i],over ? Color.white : Ink,16);
+            if (over) hovered=i;
+            Fill(area,over ? Mint : Fade(Paper,.09f),9);
+            Text(new Rect(34,area.y,percentages ? 264 : 342,area.height),choices[i],over ? Ink : Paper,16);
             if (percentages)
-                Text(new Rect(299,area.y,80,area.height),rates[i],over ? Color.white : Blue,16,TextAnchor.MiddleRight,true);
+                Text(new Rect(298,area.y,78,area.height),rates[i],over ? Ink : Paper,16,TextAnchor.MiddleRight,true);
         }
-        Text(new Rect(19,285,370,56),hovered < 0 ? "Hover over a choice for a hint." : hints[hovered],Muted,16);
-        if (GUI.Button(new Rect(18,345,186,36),percentages ? "Percentages: on" : "Percentages: off"))
-            percentages = !percentages;
-        if (percentages && rates.Length > 0 && rates[0] == "—")
-            Text(new Rect(211,344,185,38),"No choices yet",Muted,14,TextAnchor.MiddleCenter);
+        Text(new Rect(21,215,368,40),hovered < 0 ? "Hover over a choice for a hint." : hints[hovered],Soft,14);
+        if(GUI.Button(new Rect(18,270,172,44),GUIContent.none,GUIStyle.none)) percentages=!percentages;
+        Fill(new Rect(20,281,40,22),percentages ? Mint : Fade(Paper,.23f),11);
+        Fill(new Rect(percentages ? 41 : 23,284,16,16),percentages ? Ink : Paper,8);
+        Text(new Rect(71,270,125,44),"Percentages",Soft,14);
+        if (percentages && rates.Length>0)
+        {
+            string status = rates[0]=="—" ? "No choices yet" : rates[0]=="N/A" ? "Data unavailable" : "";
+            Text(new Rect(193,270,196,44),status,Soft,13,TextAnchor.MiddleRight);
+        }
     }
 
     private void DrawRoute()
     {
-        if (history.Length == 0)
+        if(history.Length==0)
         {
-            Text(new Rect(25,135,360,120),"Your path starts with the first story node.",Muted,18,TextAnchor.MiddleCenter);
+            Text(new Rect(25,95,360,120),"Your path starts with the first story node.",Soft,16,TextAnchor.MiddleCenter);
             return;
         }
-        var viewport = new Rect(12,117,386,182);
-        var e = Event.current;
-        if (e.type == EventType.MouseDown && viewport.Contains(e.mousePosition))
+        var viewport = new Rect(14,75,382,166);
+        var e=Event.current;
+        if (e.type==EventType.MouseDown && e.button==0 && viewport.Contains(e.mousePosition))
         {
-            movingPath = true;
-            panStart = pan;
-            pointerStart = e.mousePosition;
+            movingPath=true;
+            panStart=pan;
+            pointerStart=e.mousePosition;
             e.Use();
         }
-        if (movingPath && e.type == EventType.MouseDrag)
+        if(movingPath && e.type==EventType.MouseDrag)
         {
-            pan = Mathf.Clamp(panStart + e.mousePosition.x-pointerStart.x,0,(history.Length-1)*94);
+            pan=Mathf.Clamp(panStart+e.mousePosition.x-pointerStart.x,0,(history.Length-1)*78);
             e.Use();
         }
-        if (e.rawType == EventType.MouseUp) movingPath = false;
+        if(e.rawType==EventType.MouseUp) movingPath=false;
         GUI.BeginGroup(viewport);
-        // Show only possible directions at this decision, never their destinations.
-        if (choices.Length > 0)
+        // A branch conveys a direction, never the destination or outcome.
+        float start=191+pan;
+        for(int i=0;i<choices.Length;i++)
         {
-            float start = 193 + pan;
-            for (int i = 0; i < choices.Length; i++)
-            {
-                float y = 89 + (i - (choices.Length - 1) * .5f) * 52;
-                for (int step = 0; step < 24; step++)
-                {
-                    float progress = step / 24f;
-                    float alpha = Mathf.Clamp01(.65f - progress * .48f - pan / 210f);
-                    Fill(new Rect(start + step * 4, Mathf.Lerp(89,y,progress),5,3),
-                        new Color(.32f,.4f,.52f,alpha));
-                }
-                Fill(new Rect(start + 84, y-12,24,24),new Color(.32f,.4f,.52f,.28f),disc);
-            }
+            float y=76+(i-(choices.Length-1)*.5f)*Mathf.Min(48,126f/Mathf.Max(1,choices.Length-1));
+            for(int j=0;j<46;j++)
+                Fill(new Rect(start+2*j,Mathf.Lerp(76,y,j/50f),2.5f,2),Fade(Mint,.46f));
+            Fill(new Rect(start+91,y-10,20,20),Fade(Paper,.55f),10);
+            Fill(new Rect(start+92,y-9,18,18),Ink,9);
         }
         for (int i=0;i<history.Length;i++)
         {
-            float x = 193 + pan + (i-history.Length+1)*94;
-            float alpha = Mathf.Clamp01(1 - Mathf.Abs(x-193)/210f);
-            bool current = i == history.Length-1;
-            Color tint = current ? Blue : Ink;
-            tint.a = alpha;
-            if (i>0) Fill(new Rect(x-94,88,94,3),new Color(.32f,.4f,.52f,alpha*.5f));
-            if (!current && x >= -30 && x <= 420)
+            float x=start+(i-history.Length+1)*78;
+            if(x < -60 || x > 442) continue;
+            bool current=i==history.Length-1;
+            float a=Mathf.Clamp01((191-Mathf.Abs(x-191))/42f);
+            if(i>0) Fill(new Rect(x-54,75,30,2),Fade(Mint,.56f));
+            if(!current)
             {
-                Fill(new Rect(x,44,2,44),new Color(.32f,.4f,.52f,alpha*.25f));
-                Fill(new Rect(x-5,38,10,10),new Color(.32f,.4f,.52f,alpha*.4f),disc);
+                Fill(new Rect(x-1,32,2,20),Fade(Mint,.3f*a));
+                Fill(new Rect(x-4,27,8,8),Fade(Mint,.55f*a),4);
+                Fill(new Rect(x-24,52,48,48),Fade(Paper,.3f*a),24);
+                Fill(new Rect(x-23,53,46,46),Fade(Ink,a),23);
             }
-            if (x < -30 || x > 420) continue;
-            Fill(new Rect(x-24,65,48,48),tint,disc);
-            Text(new Rect(x-32,65,64,48),history[i],new Color(1,1,1,alpha),14,TextAnchor.MiddleCenter,true);
-            if (current) Text(new Rect(x-45,118,90,27),"Current",tint,14,TextAnchor.MiddleCenter);
+            else
+            {
+                Fill(new Rect(x-31,45,62,62),Fade(Mint,.23f*a),31);
+                Fill(new Rect(x-24,52,48,48),Fade(Mint,a),24);
+                Text(new Rect(x-45,114,90,28),"Current",Fade(Mint,a),13,TextAnchor.MiddleCenter,true);
+            }
+            Text(new Rect(x-32,52,64,48),history[i],Fade(current ? Ink : Paper,a),14,TextAnchor.MiddleCenter,true);
         }
         GUI.EndGroup();
-        Text(new Rect(12,293,386,40),"Drag to explore your path",Muted,16,TextAnchor.MiddleCenter);
-        if (GUI.Button(new Rect(123,340,164,36),"Center current")) pan = 0;
+        Text(new Rect(21,270,205,44),"Drag to explore your path",Soft,13);
+        if(ActionText(new Rect(260,270,140,44),"Center current",14)) pan=0;
     }
 }

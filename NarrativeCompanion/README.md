@@ -1,10 +1,27 @@
 # Narrative Companion
 
-[玩家网站](https://narrative-companion-fyp.encouragingaisle34.chatgpt.site) · [统计](https://narrative-companion-fyp.encouragingaisle34.chatgpt.site/statistics.html) · [下载](https://narrative-companion-fyp.encouragingaisle34.chatgpt.site/downloads.html)
+[玩家网站](https://jiayi-ai.github.io/FYP) · [统计](https://jiayi-ai.github.io/FYP/statistics.html) · [下载](https://jiayi-ai.github.io/FYP/downloads.html)
 
 ## 玩家安装
 
-支持已集成连接组件的 Windows Mono 版游戏。解压 Downloads/NarrativePanel.zip 和对应游戏适配包。将 NarrativePanel.dll 和对应的 *.adapter.json 放在游戏启动文件旁。启动时自动加载，悬浮球可拖动。单击或 F8 开关面板，悬停查看当前选项提示。百分比默认关闭。路径视图支持拖动和回到当前节点。未到达的分支不展示目标名称。旧版 NarrativePanel.json 只用于历史版本。
+支持已集成连接组件的 Windows Mono 版游戏。解压 Downloads/NarrativePanel.zip 和对应游戏适配包。将 NarrativePanel.dll 和对应的 *.adapter.json 放在游戏启动文件旁。启动时自动加载，悬浮球可拖动。单击悬浮球或按 F8 展开，右上角 × 或 F8 可收回悬浮球，悬停查看当前选项提示。百分比默认关闭。路径视图支持拖动和回到当前节点。未到达的分支不展示目标名称。旧版 NarrativePanel.json 只用于历史版本。
+
+面板采用 410 × 324 的灰绿色磨砂底板。展开时最多每秒读取六次游戏窗口内的面板覆盖区域进行本地模糊，不保存或上传画面。渲染目标不支持时退回半透明底色。选择数据仅在主动开启百分比后读取。
+
+旧版游戏内置了旧面板摘要，需要使用配套的新游戏构建。运行旧游戏时请继续使用随该版本提供的面板。各游戏的适配包保持不变。
+
+## 构建面板与回归测试
+
+在 NarrativeCompanion 目录下使用 .NET 8 SDK 和 Python 3 执行以下命令。前两条分别编译独立 DLL 和运行无界面的绘制测试。打包会刷新下载包、连接组件摘要和 Plugin.zip。请在打包之后构建游戏。
+
+```sh
+dotnet build PanelSource/NarrativePanel.csproj -c Release -p:ContinuousIntegrationBuild=true
+dotnet run --project PanelTests/PanelTests.csproj
+python3 package_panel.py
+python3 check.py
+```
+
+PanelTests 仅在测试时记录绘制命令，不随游戏分发。只将 Demo 和 Plugin 引入游戏工程。正式演示前仍需在 Windows Mono 游戏中检查真实画面模糊、输入和性能。
 
 ## 实验构建
 
