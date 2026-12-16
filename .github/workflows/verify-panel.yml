@@ -12,15 +12,30 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
       - name: Compile standalone renderer
         working-directory: NarrativeCompanion/PanelSource
         run: |
           dotnet build NarrativePanel.csproj -c Release -p:ContinuousIntegrationBuild=true
           cd bin/Release/netstandard2.1
           sha256sum NarrativePanel.dll
-          base64 -w 240 NarrativePanel.dll | sed 's/^/PANEL: /'
+      - name: Verify drawn states, package both archives and validate
+        working-directory: NarrativeCompanion
+        run: |
+          dotnet run --project PanelTests/PanelTests.csproj
+          python3 package_panel.py
+          python3 check.py
+          sha256sum Downloads/NarrativePanel.zip Website/Plugin.zip
+          base64 -w 240 Downloads/NarrativePanel.zip | sed 's/^/PLAYER: /'
+          base64 -w 240 Website/Plugin.zip | sed 's/^/HOST: /'
+          base64 -w 240 frames.json | sed 's/^/STATES: /'
       - uses: actions/upload-artifact@v4
         with:
-          name: NarrativePanel
-          path: NarrativeCompanion/PanelSource/bin/Release/netstandard2.1/NarrativePanel.dll
+          name: panel-packages
+          path: |
+            NarrativeCompanion/Downloads/NarrativePanel.zip
+            NarrativeCompanion/Website/Plugin.zip
+            NarrativeCompanion/frames.json
           if-no-files-found: error
