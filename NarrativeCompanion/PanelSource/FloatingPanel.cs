@@ -6,10 +6,14 @@ public sealed class FloatingPanel
 {
     private Rect bubble = new Rect(1010, 246, 62, 62);
     private Rect window;
-    private bool expanded, dragging, percentages, inspectPath;
+    private bool expanded, dragging, percentages, showChoices;
     private bool movingPath, keyHeld;
     private Vector2 pointerStart, bubbleStart;
-    private float pan, panStart;
+    private Vector2 pan, panStart;
+    private string previousNode;
+    private const int PathId = 774108;
+    private const float HalfWidth = 191, HalfHeight = 96, Step = 78;
+    private static readonly Rect RouteArea = new Rect(14,62,2*HalfWidth,2*HalfHeight);
     private int previousCount = -1;
     private string[] history, choices, hints, rates;
     private string title;
@@ -127,13 +131,24 @@ public sealed class FloatingPanel
         sample = frost = null;
     }
 
+    private void StopPan()
+    {
+        movingPath = false;
+        if (GUIUtility.hotControl == PathId) GUIUtility.hotControl = 0;
+    }
+
+    private void FocusNode()
+    {
+        StopPan();
+        pan = new Vector2(0,0);
+        showChoices = false;
+    }
+
     private void Toggle()
     {
         expanded = !expanded;
-        movingPath = false;
+        FocusNode();
         dragging = false;
-        inspectPath = false;
-        pan = 0;
         if (!expanded) { Dispose(); return; }
         nextSample = 0;
         float left = bubble.x > 550 ? bubble.xMax - W : bubble.x;
@@ -147,12 +162,14 @@ public sealed class FloatingPanel
         hints = tooltips;
         rates = values;
         title = heading;
-        if (previousCount != route.Length)
+        string current = route.Length == 0 ? null : route[route.Length-1];
+        if (previousCount != route.Length || previousNode != current)
         {
-            pan = 0;
-            movingPath = inspectPath = false;
+            FocusNode();
             previousCount = route.Length;
+            previousNode = current;
         }
+        if (labels.Length == 0) showChoices = false;
 
         var e = Event.current;
         if (e.type == EventType.KeyUp && e.keyCode == KeyCode.F8) keyHeld = false;
@@ -207,21 +224,20 @@ public sealed class FloatingPanel
                     ScaleMode.StretchToFill,true,0,Fade(Paper,.4f),1f,26f);
             Text(bubble,"NC",Paper,17,TextAnchor.MiddleCenter,true);
         }
-        return expanded && !inspectPath && percentages && labels.Length > 0;
+        return expanded && showChoices && percentages && labels.Length > 0;
     }
 
     private void DrawPanel(int id)
     {
         Background();
         if (ActionText(new Rect(354,7,44,44),"×",26,false)) { Toggle(); return; }
-        if (choices.Length > 0 && ActionText(new Rect(255,7,94,44),inspectPath ? "Choices" : "Route",14))
+        if (choices.Length > 0 && ActionText(new Rect(255,7,94,44),showChoices ? "Route" : "Choices",14))
         {
-            inspectPath = !inspectPath;
-            movingPath = false;
-            pan = 0;
+            StopPan();
+            showChoices = !showChoices;
         }
         GUI.DragWindow(new Rect(0,0,250,56));
-        bool showRoute = choices.Length == 0 || inspectPath;
+        bool showRoute = !showChoices;
         string caption = showRoute ? "Your path" : title;
         int separator = caption.IndexOf(" · ",StringComparison.Ordinal);
         if(separator>=0)
@@ -257,63 +273,106 @@ public sealed class FloatingPanel
         }
     }
 
+    // Visibility is tied to the viewport, so a node comes into focus as it is
+    // dragged toward the middle. No future node IDs or outcomes are requested.
+    private static float Weight(float distance, float radius)
+    {
+        float t = Mathf.Clamp01(Mathf.Abs(distance) / radius);
+        return (1 - t*t) * (1 - .45f*t);
+    }
+
+    private static float Visibility(float x, float y)
+    {
+        return Weight(x-HalfWidth,HalfWidth)*Weight(y-HalfHeight,HalfHeight);
+    }
+
+    private void PanRoute()
+    {
+        var e = Event.current;
+        if (e.type == EventType.MouseDown && e.button == 0 &&
+            GUIUtility.hotControl == 0 && RouteArea.Contains(e.mousePosition))
+        {
+            GUIUtility.hotControl = PathId;
+            movingPath = true;
+            panStart = pan;
+            pointerStart = e.mousePosition;
+            e.Use();
+        }
+        if (!movingPath) return;
+        if (GUIUtility.hotControl != PathId) { movingPath=false; return; }
+        if (e.type == EventType.MouseDrag)
+        {
+            Vector2 next = panStart + e.mousePosition - pointerStart;
+            float first = Math.Max(48f,(history.Length-1)*Step);
+            pan = new Vector2(Mathf.Clamp(next.x,choices.Length>0 ? -101f : -48f,first),
+                              Mathf.Clamp(next.y,-64f,64f));
+            e.Use();
+        }
+        else if (e.rawType == EventType.MouseUp)
+        {
+            StopPan();
+            if (e.type == EventType.MouseUp) e.Use();
+        }
+    }
+
+    private void PaintRoute()
+    {
+        float start = HalfWidth + pan.x, row = HalfHeight + pan.y;
+        if (start < RouteArea.width)
+        {
+            // Show only anonymous directions for the visible choices.
+            float gap = Mathf.Min(50,132f/Mathf.Max(1,choices.Length-1));
+            for (int i=0; i<choices.Length; i++)
+            {
+                float y = row + (i-(choices.Length-1)*.5f)*gap;
+                for (int j=0; j<46; j++)
+                {
+                    float u = start + 2*j, v = Mathf.Lerp(row,y,j/50f);
+                    Fill(new Rect(u,v-1,2.5f,2),Fade(Mint,.6f*Visibility(u,v)));
+                }
+                float next = start+101;
+                float opacity = Visibility(next,y);
+                Fill(new Rect(next-10,y-10,20,20),Fade(Paper,.78f*opacity),10);
+                Fill(new Rect(next-9,y-9,18,18),Fade(Ink,opacity),9);
+            }
+        }
+        for (int i=0; i<history.Length; i++)
+        {
+            float x = start + (i-history.Length+1)*Step;
+            if (x < -32 || x > RouteArea.width+54) continue;
+            bool current = i == history.Length-1;
+            float a = Visibility(x,row);
+            if (i>0)
+                Fill(new Rect(x-54,row-1,30,2),Fade(Mint,.65f*Visibility(x-39,row)));
+            if (!current)
+            {
+                Fill(new Rect(x-1,row-44,2,20),Fade(Mint,.36f*Visibility(x,row-34)));
+                Fill(new Rect(x-4,row-49,8,8),Fade(Mint,.65f*Visibility(x,row-45)),4);
+                Fill(new Rect(x-24,row-24,48,48),Fade(Paper,.36f*a),24);
+                Fill(new Rect(x-23,row-23,46,46),Fade(Ink,a),23);
+            }
+            else
+            {
+                Fill(new Rect(x-31,row-31,62,62),Fade(Mint,.25f*a),31);
+                Fill(new Rect(x-24,row-24,48,48),Fade(Mint,a),24);
+                Text(new Rect(x-45,row+38,90,28),"Current",Fade(Mint,a),13,TextAnchor.MiddleCenter,true);
+            }
+            Text(new Rect(x-32,row-24,64,48),history[i],Fade(current ? Ink : Paper,a),14,TextAnchor.MiddleCenter,true);
+        }
+    }
+
     private void DrawRoute()
     {
-        if(history.Length==0)
+        if (history.Length == 0)
         {
             Text(new Rect(25,95,360,120),"Your path starts with the first story node.",Soft,16,TextAnchor.MiddleCenter);
             return;
         }
-        var viewport = new Rect(14,75,382,166);
-        var e=Event.current;
-        if (e.type==EventType.MouseDown && e.button==0 && viewport.Contains(e.mousePosition))
-        {
-            movingPath=true;
-            panStart=pan;
-            pointerStart=e.mousePosition;
-            e.Use();
-        }
-        if(movingPath && e.type==EventType.MouseDrag)
-        {
-            pan=Mathf.Clamp(panStart+e.mousePosition.x-pointerStart.x,0,(history.Length-1)*78);
-            e.Use();
-        }
-        if(e.rawType==EventType.MouseUp) movingPath=false;
-        GUI.BeginGroup(viewport);
-        // A branch conveys a direction, never the destination or outcome.
-        float start=191+pan;
-        for(int i=0;i<choices.Length;i++)
-        {
-            float y=76+(i-(choices.Length-1)*.5f)*Mathf.Min(48,126f/Mathf.Max(1,choices.Length-1));
-            for(int j=0;j<46;j++)
-                Fill(new Rect(start+2*j,Mathf.Lerp(76,y,j/50f),2.5f,2),Fade(Mint,.46f));
-            Fill(new Rect(start+91,y-10,20,20),Fade(Paper,.55f),10);
-            Fill(new Rect(start+92,y-9,18,18),Ink,9);
-        }
-        for (int i=0;i<history.Length;i++)
-        {
-            float x=start+(i-history.Length+1)*78;
-            if(x < -60 || x > 442) continue;
-            bool current=i==history.Length-1;
-            float a=Mathf.Clamp01((191-Mathf.Abs(x-191))/42f);
-            if(i>0) Fill(new Rect(x-54,75,30,2),Fade(Mint,.56f));
-            if(!current)
-            {
-                Fill(new Rect(x-1,32,2,20),Fade(Mint,.3f*a));
-                Fill(new Rect(x-4,27,8,8),Fade(Mint,.55f*a),4);
-                Fill(new Rect(x-24,52,48,48),Fade(Paper,.3f*a),24);
-                Fill(new Rect(x-23,53,46,46),Fade(Ink,a),23);
-            }
-            else
-            {
-                Fill(new Rect(x-31,45,62,62),Fade(Mint,.23f*a),31);
-                Fill(new Rect(x-24,52,48,48),Fade(Mint,a),24);
-                Text(new Rect(x-45,114,90,28),"Current",Fade(Mint,a),13,TextAnchor.MiddleCenter,true);
-            }
-            Text(new Rect(x-32,52,64,48),history[i],Fade(current ? Ink : Paper,a),14,TextAnchor.MiddleCenter,true);
-        }
-        GUI.EndGroup();
-        Text(new Rect(21,270,205,44),"Drag to explore your path",Soft,13);
-        if(ActionText(new Rect(260,270,140,44),"Center current",14)) pan=0;
+        PanRoute();
+        GUI.BeginGroup(RouteArea);
+        try { if (Event.current.type == EventType.Repaint) PaintRoute(); }
+        finally { GUI.EndGroup(); }
+        Text(new Rect(21,270,220,44),"Drag in any direction",Soft,13);
+        if (ActionText(new Rect(260,270,140,44),"Center current",14)) FocusNode();
     }
 }
