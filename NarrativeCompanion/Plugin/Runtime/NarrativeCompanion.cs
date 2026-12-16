@@ -15,7 +15,7 @@ namespace FYP
     public sealed class NarrativeCompanion : MonoBehaviour
     {
         const string Endpoint = "https://narrative-companion-fyp.encouragingaisle34.chatgpt.site";
-        const string PanelDigest = "7432622FA0C5B5E6B6F74F55361C52D9E206798D2B0EF0ABC35CBA8AF4550455";
+        const string PanelDigest = "51D6DE5426BD5740F4D07A913A94C8DC5EB358767842CEFAC1DF297B827B15F3";
         const string PlayerKey = "FYP.AnonymousPlayer";
         public string version = "1.0";
         public bool share;
