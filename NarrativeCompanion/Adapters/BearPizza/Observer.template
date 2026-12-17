@@ -1,0 +1,90 @@
+# Read-only observer, Steam build 24360185. No replacements or patches.
+init 900 python hide:
+    def nc_install():
+        import os, sys, json, hashlib, subprocess, threading, queue, re, builtins
+        if sys.platform != "win32" or config.version != "1.01": return
+        base = config.basedir
+        host = os.path.join(base, "NCBear", "BearPanel.exe")
+        if not os.path.isfile(os.path.join(base, "NarrativePanel.dll")): return
+        for name, digest in MANIFEST.items():
+            with open(os.path.join(base,name),"rb") as f:
+                if hashlib.sha256(f.read()).hexdigest() != digest:
+                    renpy.log("NC: incompatible game or adapter.")
+                    return
+        with open(os.path.join(base,"Bear With Me The Pizza Chronicles (Prequel)_Game adapters.json"), encoding="utf-8") as f:
+            profile = json.load(f)
+        menus = {ln:(m,m["branches"][k]) for m in profile["decisions"] for k,ln in enumerate(m["lines"])}
+        Q = queue.Queue(24)
+        ready, stopped = threading.Event(), threading.Event()
+        state = builtins.dict(last=None,started=False)
+        def send(frame):
+            try:
+                Q.put_nowait(json.dumps(frame, ensure_ascii=True))
+            except queue.Full:
+                state["last"] = None
+        def writer():
+            child = None
+            try:
+                child = subprocess.Popen([host,str(os.getpid())],cwd=os.path.dirname(host),
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    creationflags=subprocess.CREATE_NO_WINDOW, close_fds=True)
+                response = child.stdout.readline(16).strip()
+                if response != b"local": return
+                ready.set()
+                while not stopped.is_set() and child.poll() is None:
+                    try:
+                        value = Q.get(timeout=0.4)
+                    except queue.Empty:
+                        continue
+                    child.stdin.write((value+"\n").encode("ascii"))
+                    child.stdin.flush()
+            except Exception:
+                pass
+            finally:
+                ready.clear()
+                if child is not None: child.stdin.close()
+        def route(line):
+            if not (375 <= line < 1639): return []
+            if line >= 1623:
+                old = state["last"]
+                return [p for p in (old[0] if old else []) if p!="End"] + ["End"]
+            path = ["N01"]
+            if 590 <= line < 1054 or 1096 <= line < 1281: path.append("N02")
+            if 800 <= line < 892: path.append("N03")
+            if 966 <= line < 1054: path.append("N04")
+            if 1002 <= line < 1054: path.append("N05")
+            return path
+        def observe():
+            try:
+                if not state["started"]:
+                    state["started"] = True
+                    threading.Thread(target=writer,daemon=True).start()
+                if not ready.is_set(): return
+                fn,ln = renpy.get_filename_line()
+                if renpy.get_screen("main_menu") is not None: ln=0
+                elif not fn.replace("\\","/").endswith("/script.rpy") and fn!="script.rpy": return
+                path = route(ln)
+                labels, ids = [], []
+                if ln in menus and renpy.get_screen("choice") is not None:
+                    spec, targets = menus[ln]
+                    for item in renpy.get_screen_variable("items",screen="choice") or ():
+                        action = item.action
+                        if action is None or not action.get_sensitive(): continue
+                        index = action.value - spec["first"]
+                        if index < 0 or index >= len(targets): continue
+                        label = re.sub(r"\{[^{}]*\}", "", item.caption).strip()
+                        labels.append(label[:160])
+                        ids.append("C%d" % (1+index))
+                key = (tuple(path),tuple(labels),tuple(ids))
+                if key != state["last"]:
+                    state["last"] = key
+                    send(dict(path=path,labels=labels,ids=ids))
+            except Exception:
+                pass
+        config.interact_callbacks.append(observe)
+        config.periodic_callbacks.append(observe)
+        config.quit_callbacks.append(stopped.set)
+    try:
+        nc_install()
+    except Exception:
+        renpy.log("NC: unable to start the optional adapter.")

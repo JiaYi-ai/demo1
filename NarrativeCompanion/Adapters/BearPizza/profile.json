@@ -1,0 +1,137 @@
+{
+  "format": 2,
+  "game": "bear_pizza",
+  "version": "1.01",
+  "build": "24360185",
+  "decisions": [
+    {
+      "node": "N01",
+      "lines": [
+        406,
+        434
+      ],
+      "first": 1,
+      "branches": [
+        [
+          410,
+          413,
+          416,
+          419,
+          422,
+          425,
+          428,
+          431
+        ],
+        [
+          438,
+          441,
+          444,
+          447,
+          450,
+          453,
+          456
+        ]
+      ],
+      "hints": [
+        "Consider how much space you have.",
+        "This puts your companion in the spotlight.",
+        "How might the animal react?",
+        "Listen for movement nearby.",
+        "Think about who could help.",
+        "Consider the risk of staying still.",
+        "Look at the terrain before moving.",
+        "Trust your own recollection."
+      ]
+    },
+    {
+      "node": "N02",
+      "lines": [
+        597
+      ],
+      "first": 1,
+      "branches": [
+        [
+          601,
+          604,
+          607,
+          610,
+          613,
+          616,
+          619,
+          622,
+          625,
+          628,
+          631
+        ]
+      ],
+      "hints": [
+        "Ask for unusual skills.",
+        "Consider the scale of the response.",
+        "An unconventional approach to danger.",
+        "Call someone who knows you well.",
+        "Describe what you saw clearly.",
+        "Consider what you could order here.",
+        "Focus on capturing this moment.",
+        "You cannot choose who answers.",
+        "Could a car reach you here?",
+        "Ask for a second perspective.",
+        "Consider how well you know this contact."
+      ]
+    },
+    {
+      "node": "N03",
+      "lines": [
+        815
+      ],
+      "first": 0,
+      "branches": [
+        [
+          820,
+          838,
+          864
+        ]
+      ],
+      "hints": [
+        "Compare the wait with the time you have.",
+        "Consider access from above.",
+        "Put speed above everything else."
+      ]
+    },
+    {
+      "node": "N04",
+      "lines": [
+        984
+      ],
+      "first": 0,
+      "branches": [
+        [
+          986,
+          990
+        ]
+      ],
+      "hints": [
+        "Give the speaker time to explain.",
+        "Keep the conversation focused on help."
+      ]
+    },
+    {
+      "node": "N05",
+      "lines": [
+        1002
+      ],
+      "first": 0,
+      "branches": [
+        [
+          1004,
+          1006,
+          1008
+        ]
+      ],
+      "hints": [
+        "Recall the features you saw.",
+        "Check your memory of the animal’s coat.",
+        "Be honest about what you cannot identify."
+      ]
+    }
+  ]
+}
