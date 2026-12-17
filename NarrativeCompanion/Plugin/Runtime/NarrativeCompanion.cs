@@ -83,6 +83,35 @@ namespace FYP
             draw = null;
         }
 
+        // Titles are for players. Use the profile's stable ID and version to select it.
+        Adapter ReadAdapter(string path, string gameId)
+        {
+            try
+            {
+                var file = new FileInfo(path);
+                if (!file.Exists || file.Length > 65536) return null;
+                var profile = JsonUtility.FromJson<Adapter>(File.ReadAllText(file.FullName));
+                if (profile == null || profile.format != 1 || profile.version != version ||
+                    profile.game != gameId || profile.decisions == null) return null;
+                return profile;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException)
+            {
+                Debug.LogWarning("Could not read adapter: " + Path.GetFileName(path));
+                return null;
+            }
+        }
+
+        Adapter FindAdapter(string gameId)
+        {
+            foreach (var path in Directory.EnumerateFiles(Folder, "*_Game adapters.json", SearchOption.TopDirectoryOnly))
+            {
+                var match = ReadAdapter(path, gameId);
+                if (match != null) return match;
+            }
+            return ReadAdapter(Path.Combine(Folder, gameId + ".adapter.json"), gameId);
+        }
+
         void BeginStory(string payload)
         {
             EndStory("");
@@ -93,12 +122,8 @@ namespace FYP
             if (!info.share) StopAllCoroutines();
             try
             {
-                var file = new FileInfo(Path.Combine(Folder, info.game + ".adapter.json"));
-                if (!file.Exists || file.Length > 65536) return;
-                var profile = JsonUtility.FromJson<Adapter>(File.ReadAllText(file.FullName));
-                if (profile == null || profile.format != 1 || profile.version != version ||
-                    profile.game != info.game || profile.decisions == null) return;
-                adapter = profile;
+                adapter = FindAdapter(info.game);
+                if (adapter == null) return;
                 share = info.share;
                 sharingAllowed = info.share;
             }

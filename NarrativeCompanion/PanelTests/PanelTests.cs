@@ -34,7 +34,7 @@ class Test {
  }
  static void Main(){
   var story=JsonDocument.Parse(File.ReadAllText("Demo/Resources/detective.json")).RootElement;
-  var map=JsonDocument.Parse(File.ReadAllText("PlayerFiles/detective.adapter.json")).RootElement;
+  var map=JsonDocument.Parse(File.ReadAllText("PlayerFiles/The Missing Reel_Game adapters.json")).RootElement;
   labels=story.GetProperty("nodes")[3].GetProperty("choices").EnumerateArray().Select(x=>x.GetProperty("label").GetString()).ToArray();
   hints=map.GetProperty("decisions")[3].GetProperty("hints").EnumerateArray().Select(x=>x.GetString()).ToArray();
   Frame(); Save("bubble","NC");

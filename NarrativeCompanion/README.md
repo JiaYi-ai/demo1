@@ -4,7 +4,15 @@
 
 ## 玩家安装
 
-支持已集成连接组件的 Windows Mono 版游戏。解压 Downloads/NarrativePanel.zip 和对应游戏适配包。将 NarrativePanel.dll 和对应的 *.adapter.json 放在游戏启动文件旁。启动时自动加载，悬浮球可拖动。单击悬浮球或按 F8 展开，右上角 × 或 F8 可收回悬浮球，展开时默认显示分支路径，进入新节点时自动回中。按住路径图可向任意方向拖动，松手后保留位置，靠近视图边缘的节点及分支逐渐淡出。点击 Center current 回到当前节点。游戏中出现选项时，点击 Choices 查看选项，悬停查看提示，点击 Route 返回路径。百分比默认关闭。未到达的分支不展示目标名称。旧版 NarrativePanel.json 只用于历史版本。
+支持已集成连接组件的 Windows Mono 版游戏。解压 Downloads/NarrativePanel.zip 和对应游戏适配包。将 NarrativePanel.dll 和对应的 `游戏名称_Game adapters.json` 放在游戏启动文件旁。启动时自动加载，悬浮球可拖动。单击悬浮球或按 F8 展开，右上角 × 或 F8 可收回悬浮球，展开时默认显示分支路径，进入新节点时自动回中。按住路径图可向任意方向拖动，松手后保留位置，靠近视图边缘的节点及分支逐渐淡出。点击 Center current 回到当前节点。游戏中出现选项时，点击 Choices 查看选项，悬停查看提示，点击 Route 返回路径。百分比默认关闭。未到达的分支不展示目标名称。旧版 NarrativePanel.json 只用于历史版本。
+
+| 游戏 | 下载包 | 解压后放在启动文件旁的适配器 |
+| --- | --- | --- |
+| The Missing Reel | `The Missing Reel_Game adapters.zip` | `The Missing Reel_Game adapters.json` |
+| Last Platform | `Last Platform_Game adapters.zip` | `Last Platform_Game adapters.json` |
+| Salt Lantern | `Salt Lantern_Game adapters.zip` | `Salt Lantern_Game adapters.json` |
+
+新版连接组件先在游戏目录中匹配新命名的适配器，按文件内的游戏 ID 和版本校验。找不到匹配时仍会读取旧版 `<gameId>.adapter.json`。旧版游戏内置的连接组件只识别旧文件名，请保留原有适配包，或将解压后的适配器分别改回 `detective.adapter.json`、`romance.adapter.json`、`adventure.adapter.json`。
 
 面板采用 410 × 324 的灰绿色磨砂底板。展开时最多每秒读取六次游戏窗口内的面板覆盖区域进行本地模糊，不保存或上传画面。渲染目标不支持时退回半透明底色。选择数据仅在主动开启百分比后读取。
 

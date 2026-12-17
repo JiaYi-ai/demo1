@@ -6,7 +6,8 @@ sql = (root/'Database/setup.sql').read_text('utf8')
 for g in games:
     game = g['id']
     assert g == json.loads((root/f'Demo/Resources/{game}.json').read_text('utf8'))
-    profile = json.loads((root/'PlayerFiles'/f'{game}.adapter.json').read_text('utf8'))
+    filename = g['title'].title() + '_Game adapters.json'
+    profile = json.loads((root/'PlayerFiles'/filename).read_text('utf8'))
     assert profile['game'] == game and profile['version'] == '1.0'
     nodes = g['nodes']
     expected = {n['id']: [c['id'] for c in n['choices']] for n in nodes if n['choices']}
@@ -35,8 +36,10 @@ with zipfile.ZipFile(root/'Downloads/NarrativePanel.zip') as panel:
     digest = hashlib.sha256(panel.read('NarrativePanel.dll')).hexdigest().upper()
     assert digest in (root/'Plugin/Runtime/NarrativeCompanion.cs').read_text('utf8')
 for game in games:
-    filename = game['id']+'.adapter.json'
-    with zipfile.ZipFile(root/'Downloads'/(game['id']+'.zip')) as bundle:
+    stem = game['title'].title() + '_Game adapters'
+    filename = stem + '.json'
+    with zipfile.ZipFile(root/'Downloads'/(stem+'.zip')) as bundle:
+        assert bundle.namelist() == [filename]
         assert bundle.read(filename) == (root/'PlayerFiles'/filename).read_bytes()
 for name in ('Demo','Plugin'):
     with zipfile.ZipFile(root/f'Website/{name}.zip') as z:
