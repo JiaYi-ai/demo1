@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $compiler = (Get-Command csc.exe -ErrorAction Stop).Source # Roslyn in a VS developer shell
 function Build-Module {
-  & $compiler /nologo /optimize+ /codepage:65001 /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll @args
+  & $compiler /nologo /optimize+ /codepage:65001 /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /r:System.Net.Http.dll @args
   if ($LASTEXITCODE) {throw 'Compilation failed'}
 }
 New-Item -Type Directory -Force release,release/NCBear,release/game | Out-Null
@@ -10,7 +10,7 @@ Set-Location release/NCBear
 Build-Module /target:library /out:UnityEngine.CoreModule.dll ../../Core.cs
 Build-Module /target:library /out:UnityEngine.TextRenderingModule.dll ../../Text.cs
 Build-Module /target:library /out:UnityEngine.IMGUIModule.dll /r:UnityEngine.CoreModule.dll /r:UnityEngine.TextRenderingModule.dll ../../Gui.cs
-Build-Module /target:winexe /nowarn:0649 /r:UnityEngine.CoreModule.dll /r:UnityEngine.TextRenderingModule.dll /r:UnityEngine.IMGUIModule.dll /out:BearPanel.exe ../../Permission.cs ../../BearPanel.cs
+Build-Module /target:winexe /nowarn:0649 /r:UnityEngine.CoreModule.dll /r:UnityEngine.TextRenderingModule.dll /r:UnityEngine.IMGUIModule.dll /out:BearPanel.exe ../../Permission.cs ../../BearPanel.cs ../../StatisticsClient.cs
 Copy-Item ../../BearPanel.exe.config,../../Readme.txt . -Force
 Set-Location ../..
 Copy-Item -LiteralPath 'profile.json' -Destination 'release/Bear With Me The Pizza Chronicles (Prequel)_Game adapters.json' -Force

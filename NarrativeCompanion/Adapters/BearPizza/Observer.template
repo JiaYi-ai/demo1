@@ -16,7 +16,7 @@ init 900 python hide:
         menus = {ln:(m,m["branches"][k]) for m in profile["decisions"] for k,ln in enumerate(m["lines"])}
         Q = queue.Queue(24)
         ready, stopped = threading.Event(), threading.Event()
-        state = builtins.dict(last=None,started=False)
+        state = builtins.dict(last=None,started=False,share=False,pending=None)
         def send(frame):
             try:
                 Q.put_nowait(json.dumps(frame, ensure_ascii=True))
@@ -29,7 +29,8 @@ init 900 python hide:
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                     creationflags=subprocess.CREATE_NO_WINDOW, close_fds=True)
                 response = child.stdout.readline(16).strip()
-                if response != b"local": return
+                if response not in (b"local",b"share"): return
+                state["share"] = response == b"share"
                 ready.set()
                 while not stopped.is_set() and child.poll() is None:
                     try:
@@ -64,7 +65,7 @@ init 900 python hide:
                 if renpy.get_screen("main_menu") is not None: ln=0
                 elif not fn.replace("\\","/").endswith("/script.rpy") and fn!="script.rpy": return
                 path = route(ln)
-                labels, ids = [], []
+                labels, ids, targets_by_line = [], [], {}
                 if ln in menus and renpy.get_screen("choice") is not None:
                     spec, targets = menus[ln]
                     for item in renpy.get_screen_variable("items",screen="choice") or ():
@@ -75,12 +76,35 @@ init 900 python hide:
                         label = re.sub(r"\{[^{}]*\}", "", item.caption).strip()
                         labels.append(label[:160])
                         ids.append("C%d" % (1+index))
+                        targets_by_line[targets[index]] = ids[-1]
+                if state["share"] and targets_by_line and not renpy.in_rollback():
+                    state["pending"] = (spec["node"], targets_by_line)
+                elif ln == 0 or ln not in menus:
+                    state["pending"] = None
                 key = (tuple(path),tuple(labels),tuple(ids))
                 if key != state["last"]:
                     state["last"] = key
                     send(dict(path=path,labels=labels,ids=ids))
             except Exception:
                 pass
+        def disarm(*args):
+            state["pending"] = None
+            state["last"] = None
+        def confirmed(name):
+            # Only the very first statement reached from an active, visible menu
+            # can confirm a choice. Never infer votes from path history.
+            pending = state["pending"]
+            if not pending or not ready.is_set(): return
+            state["pending"] = None
+            try:
+                fn,ln = renpy.get_filename_line()
+                if renpy.in_rollback() or fn.replace("\\","/").split("/")[-1]!="script.rpy": return
+                node,targets = pending
+                if ln in targets: send(dict(node=node,choice=targets[ln]))
+            except Exception:
+                pass
+        config.statement_callbacks.append(confirmed)
+        config.after_load_callbacks.append(disarm)
         config.interact_callbacks.append(observe)
         config.periodic_callbacks.append(observe)
         config.quit_callbacks.append(stopped.set)

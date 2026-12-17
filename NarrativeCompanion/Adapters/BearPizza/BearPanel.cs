@@ -19,9 +19,9 @@ class Desktop : Form {
  public const string Title="Bear With Me";
  const string Profile="Bear With Me The Pizza Chronicles (Prequel)_Game adapters.json";
  const string Digest="51D6DE5426BD5740F4D07A913A94C8DC5EB358767842CEFAC1DF297B827B15F3";
- class Frame {public string[] path,labels,ids;}
+ class Frame {public string[] path,labels,ids; public string node,choice;}
  class Spec {public string node;public string[] hints;}
- class Catalog {public Spec[] decisions;}
+ class Catalog {public string game,version,build;public Spec[] decisions;}
  delegate bool Panel(string[] path,string[] labels,string[] hints,string[] rates,string heading);
  Panel draw;
  Action release;
@@ -29,6 +29,24 @@ class Desktop : Form {
  readonly Timer clock=new Timer{Interval=50};
  readonly Process game;
  readonly Spec[] decisions;
+ readonly StatisticsClient stats;
+ bool polling,showRates;
+ float next,expires,statusUntil;
+ string status;
+ int generation;
+ async void Fetch(Frame f,int ticket){
+  polling=true;
+  try{
+   var result=await stats.Query(f.path.Last(),f.ids);
+   if(ticket!=generation||f!=state||IsDisposed)return;
+   rates=result;expires=Time.unscaledTime+7;Invalidate();
+  }finally{polling=false;}
+ }
+ async void Confirm(Frame f,string choice){
+   var message=await stats.Confirm(f.path.Last(),choice,f.ids);
+   if(IsDisposed||message==null)return;
+   status=message;statusUntil=Time.unscaledTime+5;next=0;
+ }
  Frame state=new Frame{path=new string[0],labels=new string[0],ids=new string[0]};
  string[] hints={}, rates={};
  int page;
@@ -66,9 +84,12 @@ class Desktop : Form {
   }catch(IOException){}catch(UnauthorizedAccessException){}
   return p;
  }
- Desktop(Process parent,byte[] dll){
+ Desktop(Process parent,byte[] dll,bool share){
   game=parent;
-  decisions=json.Deserialize<Catalog>(File.ReadAllText(Path.Combine(Root,Profile))).decisions;
+  var profile=json.Deserialize<Catalog>(File.ReadAllText(Path.Combine(Root,Profile)));
+  decisions=profile.decisions;
+  stats=new StatisticsClient(profile.game,profile.version,profile.build,Local,share);
+  if(share&&!stats.Sharing){status="Sharing unavailable";statusUntil=Time.unscaledTime+15;}
   var panel=Activator.CreateInstance(Assembly.Load(dll).GetType("FloatingPanel",true));
   draw=(Panel)Delegate.CreateDelegate(typeof(Panel),panel,"Draw");
   release=(Action)Delegate.CreateDelegate(typeof(Action),panel,"Dispose");
@@ -106,10 +127,15 @@ class Desktop : Form {
   if(line.Length>20000)return;
   var s=json.Deserialize<Frame>(line);
   if(s==null)return;
+  if(s.choice!=null){
+   if(stats.Sharing && s.node!=null && state.path.LastOrDefault()==s.node && state.ids.Contains(s.choice))
+    Confirm(state,s.choice);
+   return;
+  }
   if(s.path==null||s.path.Length>6||s.labels==null||s.ids==null||s.labels.Length!=s.ids.Length||s.labels.Length>11)return;
   var spec=decisions.FirstOrDefault(d=>d.node==s.path.LastOrDefault());
   if(s.labels.Length>0&&(spec==null||s.ids.Any(i=>i==null||!i.StartsWith("C")||!int.TryParse(i.Substring(1),out int n)||n<=0||n>spec.hints.Length)))return;
-  state=s;page=0;
+  state=s;page=0;generation++;next=expires=0;
   hints=s.ids.Select(i=>spec.hints[int.Parse(i.Substring(1))-1]).ToArray();
   rates=s.ids.Select(i=>"...").ToArray();Invalidate();
  }
@@ -119,9 +145,27 @@ class Desktop : Form {
   UnityEngine.Event.current=new UnityEngine.Event{type=type,rawType=type,mousePosition=new Vector2(pos.X,pos.Y),keyCode=key};
   GUI.VisibleWindow=null;GUI.Over=false;
   if(type==EventType.Repaint)showingList=false;
-  draw(state.path,Slice(state.labels),Slice(hints),Slice(rates),"Choices · "+state.path.LastOrDefault());
+  bool requested=draw(state.path,Slice(state.labels),Slice(hints),Slice(rates),"Choices · "+state.path.LastOrDefault());
   if(type!=EventType.Repaint)return;
 
+  if(showRates!=requested){
+   showRates=requested;generation++;next=expires=0;
+   rates=state.ids.Select(i=>"...").ToArray();
+  }
+  if(requested&&state.ids.Length>0){
+   if(expires!=0&&Time.unscaledTime>=expires){rates=state.ids.Select(i=>"N/A").ToArray();expires=0;}
+   if(!polling&&Time.unscaledTime>=next){
+    next=Time.unscaledTime+3;Fetch(state,generation);
+   }
+  }
+  if(GUI.VisibleWindow.HasValue&&!showingList&&status!=null&&Time.unscaledTime<statusUntil){
+   var rect=GUI.VisibleWindow.Value;
+   using(var bg=new SolidBrush(C.FromArgb(28,46,40)))
+   using(var font=new Font("Segoe UI",13,GraphicsUnit.Pixel)){
+    GUI.canvas.FillRectangle(bg,rect.x+15,rect.y+269,212,45);
+    GUI.canvas.DrawString(status,font,Brushes.White,rect.x+24,rect.y+283);
+   }
+  }
   pager=Rectangle.Empty;
   if(!GUI.VisibleWindow.HasValue||!showingList||state.ids.Length<=3)return;
   var r=GUI.VisibleWindow.Value;
@@ -161,7 +205,7 @@ class Desktop : Form {
  void Run(){
   var h=Handle;
   var input=new StreamReader(Console.OpenStandardInput(),Encoding.ASCII);
-  using(var output=new StreamWriter(Console.OpenStandardOutput(),Encoding.ASCII){AutoFlush=true})output.WriteLine("local");
+  using(var output=new StreamWriter(Console.OpenStandardOutput(),Encoding.ASCII){AutoFlush=true})output.WriteLine(stats.Sharing?"share":"local");
   Task.Run(()=>{
     try{string line;while((line=input.ReadLine())!=null){string saved=line;BeginInvoke(new Action(()=>Receive(saved)));}}catch{}
     try{BeginInvoke(new Action(Close));}catch{}
@@ -169,7 +213,7 @@ class Desktop : Form {
   clock.Start();FormClosed+=delegate{Application.ExitThread();};Application.Run();
  }
  protected override void Dispose(bool disposing){
-  if(disposing&&release!=null){ReleaseKey();clock.Dispose();release();release=null;image.Dispose();}
+  if(disposing&&release!=null){ReleaseKey();clock.Dispose();release();release=null;image.Dispose();stats.Dispose();}
   base.Dispose(disposing);
  }
  [STAThread] static void Main(string[] args){
@@ -178,7 +222,7 @@ class Desktop : Form {
    if(args.Length!=1||!int.TryParse(args[0],out int pid))return;
    using(var game=Process.GetProcessById(pid)){
     var bytes=Verified();var consent=Consent();if(!consent.Allow||game.HasExited)return;
-    using(var app=new Desktop(game,bytes))app.Run();
+    using(var app=new Desktop(game,bytes,consent.Share))app.Run();
    }
   }catch(Exception x){MessageBox.Show(x.GetBaseException().Message,Title+" · NC");}
  }

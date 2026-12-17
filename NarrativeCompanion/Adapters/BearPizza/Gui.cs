@@ -75,7 +75,7 @@ namespace UnityEngine {
   }
   public static void EndGroup(){if(canvas!=null&&clip!=null){canvas.Restore(clip);clip=null;}}
   public static bool Button(Rect r,GUIContent content,GUIStyle style){
-   if(r.y==270 && r.x==18)return false; // Local-only adapter
+
    var e=Event.current;
    if(!r.Contains(e.mousePosition))return false;
    hot=true;
@@ -92,7 +92,7 @@ namespace UnityEngine {
   }
   public static void DrawTexture(Rect r,Texture tex,ScaleMode mode,bool alpha,float aspect,Color color,float border,float radius){
    if(canvas==null||color.a<=0)return;
-   if(VisibleWindow.HasValue && (r.y==281&&r.x==20 || r.y==284&&r.x==23))return;
+
    if(!VisibleWindow.HasValue && r.Contains(Event.current.mousePosition)){hot=Over=true;}
    using(var path=Rounded(r.bounds,radius)){
     if(tex==Texture2D.whiteTexture && (radius==31&&r.width==62||r.width==410&&r.height==324) && border==0) {
@@ -107,7 +107,7 @@ namespace UnityEngine {
   }
   public static void Label(Rect r,string text,GUIStyle style){
    if(Trace!=null)Trace(text);
-   if(text=="Percentages"){text="Local only";r.x=21;}
+
    if(canvas==null)return;
    using(var font=new Font("Segoe UI",text.Length>32?13:style.fontSize,style.fontStyle==FontStyle.Bold?System.Drawing.FontStyle.Bold:System.Drawing.FontStyle.Regular,GraphicsUnit.Pixel))
    using(var br=new SolidBrush(style.normal.textColor.value))
