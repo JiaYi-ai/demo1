@@ -17,7 +17,19 @@ sealed class StatisticsClient : IDisposable {
  public bool Sharing { get {return player!=null;} }
  public StatisticsClient(string game,string version,string build,string folder,bool share,HttpMessageHandler handler=null){
   this.game=game;this.version=version;this.build=build;
-  http=new HttpClient(handler??new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(5)};
+  if(handler==null){
+   // .NET Framework may otherwise negotiate only obsolete TLS versions.
+   var protocols=System.Net.ServicePointManager.SecurityProtocol;
+   if((int)protocols!=0 && (protocols&System.Net.SecurityProtocolType.Tls12)==0)
+    System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
+   var transport=new HttpClientHandler{AllowAutoRedirect=false};
+   Uri proxy;
+   if(Uri.TryCreate(Environment.GetEnvironmentVariable("HTTPS_PROXY"),UriKind.Absolute,out proxy)
+      && proxy.Scheme==Uri.UriSchemeHttp && string.IsNullOrEmpty(proxy.UserInfo))
+    transport.Proxy=new System.Net.WebProxy(proxy);
+   handler=transport;
+  }
+  http=new HttpClient(handler){Timeout=TimeSpan.FromSeconds(10)};
   if(!share)return;
   try{
    Directory.CreateDirectory(folder);
